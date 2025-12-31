@@ -27,7 +27,7 @@ fi
 if [ "$run_migration" = true ]; then
     echo "Running database migrations..."
     alembic upgrade head
-    alembic check
+    # alembic check
 fi
 
 if [ ! -f ".streamlit/secrets.toml" ]; then

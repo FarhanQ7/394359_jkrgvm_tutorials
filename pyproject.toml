@@ -58,6 +58,7 @@ dependencies = [
     "anthropic>=0.50.0,<0.51",
     "google-cloud-aiplatform>=1.90.0,<2",
     "onepassword-sdk==0.3.0",
+    "ultralytics>=8.0.0",
     "types-boto3[full]>=1.38.31,<2",
     "lark>=1.2.2,<2",
     "libcst>=1.8.2,<2",

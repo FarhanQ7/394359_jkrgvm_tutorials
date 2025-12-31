@@ -1,0 +1,28 @@
+Address Text	
+
+City Text	
+
+Country Text	
+
+Email Text	
+
+FirstName Text	
+
+FullName Text	
+
+General Name Text	
+
+LastName Text	
+
+Major Text	
+
+Password Confirmation Text	
+
+Password Text	
+
+PhoneNumber Text	
+
+PostalCode Text	
+
+School Text	
+

@@ -1,0 +1,19 @@
+Accept Button	
+
+Autofill With Resume Button	
+
+Back Button	
+
+Continue Button	
+
+Create Account Button	
+
+Decline Button	
+
+Save and Continue Button	
+
+Save And Return Button	
+
+Submit Application Button	
+
+Upload Resume Button

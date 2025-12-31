@@ -1,0 +1,16 @@
+Captcha	
+
+Captcha Check Filled	
+
+Captcha CheckBox	
+
+Captcha Text Box	
+
+CheckBox	
+
+CheckBox Filled	
+
+Radio Button	
+
+Radio Button Filled	
+

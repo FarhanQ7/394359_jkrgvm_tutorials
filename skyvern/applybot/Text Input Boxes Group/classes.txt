@@ -1,0 +1,28 @@
+Address Box	
+
+City Box	
+
+Country Box	
+
+Email Box	
+
+FirstName Box	
+
+FullName Box	
+
+General Name Box	
+
+LastName Box	
+
+Major Box	
+
+Password Box	
+
+Password Confirmation Box	
+
+PhoneNumber Box	
+
+PostalCode Box	
+
+School Box	
+

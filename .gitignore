@@ -169,6 +169,7 @@ har/
 postgres-data
 files/
 temp/
+*.pt
 
 # Streamlit ignores
 **/secrets*.toml

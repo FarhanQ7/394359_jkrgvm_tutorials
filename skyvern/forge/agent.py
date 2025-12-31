@@ -132,6 +132,8 @@ from skyvern.webeye.actions.responses import ActionResult, ActionSuccess
 from skyvern.webeye.browser_state import BrowserState
 from skyvern.webeye.scraper.scraped_page import ElementTreeFormat, ScrapedPage
 from skyvern.webeye.utils.page import SkyvernFrame
+from skyvern.schemas.applybot import ApplicationRunRequest
+from skyvern.applybot.deterministic_controller import DeterministicController
 
 LOG = structlog.get_logger()
 
@@ -936,6 +938,53 @@ class ForgeAgent:
                 organization=organization, task=task, step=step, browser_state=browser_state
             )
 
+            # ApplyBot Deterministic Path
+            if task.application == "ApplyBot":
+                LOG.info("Entering ApplyBot deterministic path")
+                try:
+                    # Initialize controller (Stateless per step for now - known limitation)
+                    # We use the raw payload as the source of truth for the profile/assets
+                    controller_request = ApplicationRunRequest(**task.navigation_payload)
+                    controller = DeterministicController(controller_request)
+                    
+                    page = await browser_state.must_get_working_page()
+                    
+                    # Execute deterministic logic
+                    # Returns: EXECUTED, COMPLETED, LOOP, or HANDOVER
+                    status_code = await controller.run_step(page)
+                    LOG.info(f"DeterministicController returned: {status_code}")
+                    
+                    if status_code == "EXECUTED":
+                         # Action was taken deterministically. 
+                         # Mark step as completed so the agent loop continues to the next step immediately.
+                         step = await self.update_step(
+                            step=step, 
+                            status=StepStatus.completed, 
+                            output=AgentStepOutput(action_results=[]) # Dummy output
+                         )
+                         return step, detailed_agent_step_output
+
+                    elif status_code == "COMPLETED":
+                         # Task is finished successfully (e.g. Confirmation page reached)
+                         step = await self.update_step(step=step, status=StepStatus.completed)
+                         await self.update_task(task, status=TaskStatus.completed)
+                         # Clean up will handle the rest in execute_step
+                         return step, detailed_agent_step_output
+
+                    elif status_code == "LOOP":
+                         # Loop detected by controller
+                         reason = "ApplyBot moved to Loop Detection state."
+                         step = await self.update_step(step=step, status=StepStatus.failed, failure_reason=reason)
+                         await self.fail_task(task, step, reason)
+                         return step, detailed_agent_step_output
+
+                    # If status_code == "HANDOVER", we fall through to the VLM logic below.
+                    
+                except Exception as e:
+                    LOG.error(f"ApplyBot deterministic execution failed: {e}", exc_info=True)
+                    # We catch generic exceptions and fall through to VLM as a safety net
+                    pass
+
             speculative_plan: SpeculativePlan | None = None
             reuse_speculative_llm_response = False
             speculative_llm_metadata: SpeculativeLLMMetadata | None = None
@@ -1025,6 +1074,7 @@ class ForgeAgent:
                             context.use_prompt_caching = True
 
                     if not reuse_speculative_llm_response:
+                        LOG.info(f"Sending Prompt to LLM: {extract_action_prompt[:1000]}...")  # Log first 1000 chars
                         json_response = await llm_api_handler(
                             prompt=extract_action_prompt,
                             prompt_name=prompt_name,

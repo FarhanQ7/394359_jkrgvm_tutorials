@@ -1,0 +1,13 @@
+Delete Link	
+
+No Toggle	
+
+Other: Any Element that Isn�t defined	
+
+Select File Link	
+
+TextBox Filled	
+
+TextBox Not Filled	
+
+Yes Toggle
