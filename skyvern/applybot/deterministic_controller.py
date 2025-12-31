@@ -77,12 +77,16 @@ class DeterministicController:
         """
         self.step_counter += 1
         if self.step_counter > self.max_steps:
-             LOG.error("Max steps reached. Stopping.")
+             LOG.error(f" Max steps reached ({self.max_steps}). Stopping.")
              return "STOP"
              
         # 1. Perception & Artifacts
+        LOG.info(f"--- STEP {self.step_counter} ---", url=page.url)
         screenshot = await page.screenshot()
         obs = await self.perception.process_page(page, screenshot)
+        
+        LOG.info(f"Page Title: {obs.title}")
+        LOG.info(f"Visible Elements: {len(obs.ui_elements)}")
         
         # Save Before Artifacts
         img_path = await self.artifact_store.save_image(self.run_id, self.step_counter, "before", screenshot)
@@ -91,9 +95,14 @@ class DeterministicController:
         fp = self.fingerprint_builder.build(obs.ui_elements, obs.url, obs.title)
         self._log_fingerprint(fp)
         
+        LOG.info(f"Fingerprint Coarse Key: {fp.coarse_key}")
+        
         # Check termination (Completion or Block)
         self.current_stage = self._detect_stage(fp, obs)
+        LOG.info(f"Detected Stage: {self.current_stage.name}")
+        
         if self.current_stage == ApplicationStage.CONFIRMATION:
+            LOG.info("Confirmation confirmed. Task Completed.")
             return "COMPLETED"
         if self._is_blocked(obs):
             LOG.error("Access Blocked / Captcha Detected.")
@@ -103,12 +112,18 @@ class DeterministicController:
         candidates = self.rule_index.retrieve(fp.coarse_key)
         candidate_rules = [self.rule_store.get_rule(rid) for rid in candidates if self.rule_store.get_rule(rid)]
         
+        LOG.info(f"Retrieved {len(candidate_rules)} candidate rules.")
+        
         # Score
         scored_candidates = []
         for r in candidate_rules:
-             score = self.rule_engine.score_rule(r, fp)
+             score, breakdown = self.rule_engine.score_rule(r, fp)
              if score >= r.scoring.get('min_score', 70):
-                 scored_candidates.append({'rule': r, 'score': score})
+                 scored_candidates.append({'rule': r, 'score': score, 'breakdown': breakdown})
+                 
+        LOG.info(f"Scored {len(scored_candidates)} rules above threshold.")
+        for sc in sorted(scored_candidates, key=lambda x: x['score'], reverse=True)[:3]:
+            LOG.info(f" - Rule: {sc['rule'].rule_id} | Score: {sc['score']:.1f} | Breakdown: {sc['breakdown']}")
         
         scored_candidates.sort(key=lambda x: x['score'], reverse=True)
         
@@ -127,8 +142,12 @@ class DeterministicController:
         status = "EXECUTED"
         
         if selected_rule:
+            LOG.info(f"SELECTED RULE: {selected_rule.rule_id} (Score: {scored_candidates[0]['score']:.1f})")
             # 5. Execution
             success = await self._execute_rule(page, selected_rule, obs, actions_log)
+            # Log execution result
+            for action in actions_log:
+                LOG.info(f"Action: {action['type']} -> {action['status']} (Target: {action.get('target')})")
             
             # 6. Verification
             # Need post-state
@@ -140,11 +159,14 @@ class DeterministicController:
             await self.artifact_store.save_image(self.run_id, self.step_counter, "after", screenshot_after)
             
             if selected_rule.verification_plan:
+                LOG.info("Verifying State Change (Explicit Plan)...")
                 verification_res = self.verifier.verify(selected_rule.verification_plan, fp, fp_after, obs_after.ui_elements)
             else:
                  # Implicit verification: Page Changed?
                  delta = self.fingerprint_builder.calculate_delta(fp, fp_after)
                  verification_res = {'success': delta > 0.05, 'checks': {'page_changed': {'passed': delta > 0.05, 'delta': delta}}}
+            
+            LOG.info(f"Verification Result: {verification_res['success']} | Checks: {verification_res['checks']}")
 
             # 7. Stats & Lifecycle
             if not selected_rule.active: # It was a candidate

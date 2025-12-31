@@ -942,10 +942,15 @@ class ForgeAgent:
             if task.application == "ApplyBot":
                 LOG.info("Entering ApplyBot deterministic path")
                 try:
-                    # Initialize controller (Stateless per step for now - known limitation)
-                    # We use the raw payload as the source of truth for the profile/assets
-                    controller_request = ApplicationRunRequest(**task.navigation_payload)
-                    controller = DeterministicController(controller_request)
+                    from skyvern.applybot.controller_manager import ControllerManager
+                    
+                    # 1. Get or Create Stateful Controller
+                    controller = ControllerManager.get_controller(task.task_id)
+                    if not controller:
+                        LOG.info(f"Creating new DeterministicController for task {task.task_id}")
+                        controller_request = ApplicationRunRequest(**task.navigation_payload)
+                        # Ensure applybot_application_id aligns with task if needed, but for now trust payload
+                        controller = ControllerManager.create_controller(task.task_id, controller_request)
                     
                     page = await browser_state.must_get_working_page()
                     
@@ -968,17 +973,23 @@ class ForgeAgent:
                          # Task is finished successfully (e.g. Confirmation page reached)
                          step = await self.update_step(step=step, status=StepStatus.completed)
                          await self.update_task(task, status=TaskStatus.completed)
-                         # Clean up will handle the rest in execute_step
+                         # Cleanup controller
+                         ControllerManager.remove_controller(task.task_id)
                          return step, detailed_agent_step_output
 
-                    elif status_code == "LOOP":
-                         # Loop detected by controller
-                         reason = "ApplyBot moved to Loop Detection state."
+                    elif status_code == "LOOP" or status_code == "STOP":
+                         # Loop detected or Blocked
+                         reason = f"ApplyBot stopped. Status: {status_code}"
                          step = await self.update_step(step=step, status=StepStatus.failed, failure_reason=reason)
                          await self.fail_task(task, step, reason)
+                         ControllerManager.remove_controller(task.task_id)
                          return step, detailed_agent_step_output
 
                     # If status_code == "HANDOVER", we fall through to the VLM logic below.
+                    # Note: Controller state is preserved for when VLM finishes and we come back?
+                    # Actually, if VLM runs, it creates its own actions.
+                    # Controller might need to be notified or reset?
+                    # For V2 MVP, Handover simply yields to VLM for this step.
                     
                 except Exception as e:
                     LOG.error(f"ApplyBot deterministic execution failed: {e}", exc_info=True)
